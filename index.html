@@ -31,7 +31,7 @@ progress{width:100%;height:8px;accent-color:var(--cyan);margin-top:10px}
 </style>
 </head>
 <body>
-<header><div class="logo">N</div><div><h1>NEXUS OS</h1><p>LOCAL INTELLIGENCE WORKSPACE · CORE 0.3</p></div></header>
+<header><div class="logo">N</div><div><h1>NEXUS OS</h1><p>LOCAL INTELLIGENCE WORKSPACE · CORE 0.4</p></div></header>
 <main>
 <section class="panel">
 <h2>CORE STATUS</h2>
@@ -101,9 +101,10 @@ async function loadEngine(){
  }catch(e){engine=null;status("Could not load model: "+(e?.message||String(e))+". Check Safari WebGPU support, storage, and Wi-Fi, then retry.");}
  finally{$("load").disabled=false;}
 }
-async function answer(persona, userText, prior=[]){
- const messages=[{role:"system",content:personas[persona]}, ...prior.slice(-8), {role:"user",content:userText}];
- const r=await engine.chat.completions.create({messages,temperature:.7,max_tokens:350});
+async function answer(persona, userText, prior=[], tokenLimit=220){
+ if(!engine) throw new Error("Local model is not loaded. Tap Load local AI and wait for it to become ready.");
+ const messages=[{role:"system",content:personas[persona]}, ...prior.slice(-6), {role:"user",content:userText}];
+ const r=await engine.chat.completions.create({messages,temperature:.55,max_tokens:tokenLimit});
  return r.choices?.[0]?.message?.content?.trim() || "No response returned.";
 }
 $("load").addEventListener("click",loadEngine);
@@ -112,7 +113,12 @@ $("send").addEventListener("click",async()=>{
  $("prompt").value="";add("YOU","user",text);$("send").disabled=true;
  const who=$("persona").value;
  try{const out=await answer(who,text);add(who,"assistant",out);}
- catch(e){add("SYSTEM","assistant","Generation error: "+(e?.message||String(e)));}
+ catch(e){
+  engine=null;
+  $("send").disabled=true;$("group").disabled=true;
+  status("The local model stopped responding. Your saved conversation is still in this browser. Tap Load local AI to restart the model.");
+  add("SYSTEM","assistant","Generation stopped: "+(e?.message||String(e))+". Tap Load local AI, wait for 'Local AI engine ready', then try again.");
+ }
  finally{$("send").disabled=false;}
 });
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("send").click();}});
@@ -123,14 +129,19 @@ $("group").addEventListener("click",async()=>{
   const replies=[];
   for(const who of Object.keys(personas)){
    status(who+" is considering the topic…");
-   const out=await answer(who,text);
+   const out=await answer(who,text,[],140);
    replies.push(who+": "+out);add(who,"assistant",out);
   }
   status("J.A.R.V.I.S. is synthesizing the discussion…");
-  const synthesis=await answer("JARVIS","Synthesize these five perspectives. Identify agreement, disagreement, risks, and a practical conclusion:\n\n"+replies.join("\n\n"));
+  const synthesis=await answer("JARVIS","Synthesize these five perspectives. Identify agreement, disagreement, risks, and a practical conclusion:\n\n"+replies.join("\n\n"),[],180);
   add("J.A.R.V.I.S. — SYNTHESIS","assistant",synthesis);
   status("Group discussion complete.");
- }catch(e){add("SYSTEM","assistant","Group discussion error: "+(e?.message||String(e)));status("Group discussion stopped.");}
+ }catch(e){
+  engine=null;
+  $("send").disabled=true;
+  status("Group Mode stopped because the local model became unavailable. Your conversation so far is saved. Tap Load local AI to restart it.");
+  add("SYSTEM","assistant","Group discussion stopped: "+(e?.message||String(e))+". Tap Load local AI and wait for 'Local AI engine ready' before continuing.");
+ }
  finally{$("group").disabled=false;$("send").disabled=false;}
 });
 $("clear").addEventListener("click",()=>{history=[];localStorage.removeItem("nexus-chat-v03");render();});
