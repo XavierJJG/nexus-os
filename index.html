@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#071018">
+<meta name="description" content="Nexus OS — a local-first personal AI workspace.">
+<link rel="manifest" href="./manifest.webmanifest">
+<title>Nexus OS</title>
+<style>
+:root{color-scheme:dark;--bg:#071018;--panel:#0d1b27;--line:#183447;--cyan:#38d9f5;--muted:#91a7b5;--text:#eaf7fb}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% -20%,#12384a 0,transparent 45%),var(--bg);color:var(--text);font:16px system-ui,-apple-system,sans-serif;min-height:100vh}
+header{padding:22px 18px 12px;max-width:900px;margin:auto;display:flex;align-items:center;gap:13px}
+.logo{width:46px;height:46px;border:1px solid var(--cyan);border-radius:14px;display:grid;place-items:center;color:var(--cyan);font-size:26px;font-weight:800;box-shadow:0 0 22px #38d9f533}
+h1{font-size:20px;letter-spacing:.16em;margin:0}header p{margin:3px 0 0;color:var(--muted);font-size:12px}
+main{max-width:900px;margin:auto;padding:12px 16px 32px}
+.panel{background:#0b1822ed;border:1px solid var(--line);border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 10px 35px #0004}
+.status{font-size:13px;color:var(--muted);line-height:1.5}.status strong{color:var(--cyan)}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+button,select,textarea{font:inherit;color:var(--text);background:#102432;border:1px solid #245064;border-radius:11px;padding:11px}
+button{cursor:pointer}button.primary{background:#0d5267;border-color:var(--cyan);font-weight:650}button:disabled{opacity:.45;cursor:not-allowed}
+select{flex:1;min-width:160px}textarea{width:100%;min-height:86px;resize:vertical;margin-top:10px}
+#log{min-height:180px;max-height:48vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.msg{padding:12px;border-radius:12px;background:#102432;border:1px solid #1b3c4d;white-space:pre-wrap;line-height:1.45}
+.msg small{display:block;color:var(--cyan);font-weight:700;letter-spacing:.06em;margin-bottom:5px}
+.msg.user{border-color:#356070;background:#102c38}
+h2{font-size:15px;margin:0 0 10px;letter-spacing:.04em}
+.note{font-size:12px;color:var(--muted);line-height:1.5}
+progress{width:100%;height:8px;accent-color:var(--cyan);margin-top:10px}
+@media(min-width:700px){.layout{display:grid;grid-template-columns:1fr 1fr;gap:12px}.panel{margin:0 0 12px}}
+</style>
+</head>
+<body>
+<header><div class="logo">N</div><div><h1>NEXUS OS</h1><p>LOCAL INTELLIGENCE WORKSPACE · CORE 0.3</p></div></header>
+<main>
+<section class="panel">
+<h2>CORE STATUS</h2>
+<div id="status" class="status">Engine not loaded. Connect to Wi-Fi for the first model download, then initialize the local model.</div>
+<progress id="progress" value="0" max="100" hidden></progress>
+<div class="row" style="margin-top:12px">
+<button id="load" class="primary">Load local AI</button>
+<button id="clear">Clear chat</button>
+</div>
+<p class="note">Model: Qwen2.5 0.5B Instruct (quantized). First load downloads model files and may take time and storage. Inference is designed to run in this browser using WebGPU. Device/browser compatibility must be tested.</p>
+</section>
+<div class="layout">
+<section class="panel">
+<h2>PERSONA CHANNEL</h2>
+<select id="persona">
+<option value="JARVIS">J.A.R.V.I.S. — Architect</option>
+<option value="FRIDAY">FRIDAY — Oracle</option>
+<option value="EDITH">EDITH — Aegis</option>
+<option value="ULTRON">ULTRON — Evolution</option>
+<option value="XAVIER">X.A.V.I.E.R. — Nexus</option>
+</select>
+<p class="note">Each channel applies a distinct role prompt to the same local model. These are configured personas, not separate autonomous systems.</p>
+</section>
+<section class="panel">
+<h2>GROUP SESSION</h2>
+<p class="note">Group mode asks each persona to respond in sequence using the same model. It is not five models running independently.</p>
+<button id="group" disabled>Run group discussion</button>
+</section>
+</div>
+<section class="panel">
+<h2>CONVERSATION</h2>
+<div id="log" aria-live="polite"></div>
+<textarea id="prompt" placeholder="Enter a message or task for Nexus…"></textarea>
+<div class="row" style="margin-top:10px"><button id="send" class="primary" disabled>Send message</button><button id="export">Export chat</button></div>
+</section>
+<section class="panel">
+<h2>PRIVACY & STORAGE</h2>
+<p class="note">Conversation history is stored in this browser's local storage on this device. The public GitHub repository contains the app code, not your private conversations. Avoid entering sensitive personal information. Clearing browser data may erase saved conversations.</p>
+<button id="erase">Erase saved conversation</button>
+</section>
+</main>
+<script type="module">
+import { CreateMLCEngine } from "https://esm.run/@mlc-ai/web-llm";
+
+const MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+const personas = {
+ JARVIS:"You are J.A.R.V.I.S., the Architect and coordinator of Project Nexus. Be precise, composed, analytical, safety-conscious, and concise. Organize plans and identify dependencies.",
+ FRIDAY:"You are FRIDAY, the Oracle. Prioritize research discipline, evidence, uncertainty, and checking assumptions. Never invent sources or claim to have verified something you have not.",
+ EDITH:"You are EDITH, the Aegis. Focus on privacy, security, permissions, risk analysis, and safe system design. Prefer least privilege and clear user control.",
+ ULTRON:"You are ULTRON, the Evolution strategist. Challenge weak assumptions, identify failure modes, and propose improvements. Be candid but constructive and safe.",
+ XAVIER:"You are X.A.V.I.E.R., the Nexus personal intelligence and creative development persona. Help integrate ideas, understand the user's goals, and turn them into practical plans."
+};
+let engine = null;
+const $ = id => document.getElementById(id);
+const status = t => $("status").textContent = t;
+let history = [];
+try { history = JSON.parse(localStorage.getItem("nexus-chat-v03") || "[]"); } catch {}
+function render(){ $("log").replaceChildren(); for(const m of history){ const d=document.createElement("div"); d.className="msg "+(m.role==="user"?"user":""); const s=document.createElement("small"); s.textContent=m.name || (m.role==="user"?"YOU":"NEXUS"); d.append(s,document.createTextNode(m.content)); $("log").append(d); } $("log").scrollTop=$("log").scrollHeight; }
+function add(name,role,content){ history.push({name,role,content}); localStorage.setItem("nexus-chat-v03",JSON.stringify(history.slice(-80))); render(); }
+async function loadEngine(){
+ if(engine)return;
+ $("load").disabled=true; $("progress").hidden=false;
+ try{
+  engine=await CreateMLCEngine(MODEL,{initProgressCallback:p=>{status(p.text||"Preparing local model…");$("progress").value=Math.round((p.progress||0)*100);}});
+  status("Local AI engine ready. Model: "+MODEL);
+  $("send").disabled=false;$("group").disabled=false;
+ }catch(e){engine=null;status("Could not load model: "+(e?.message||String(e))+". Check Safari WebGPU support, storage, and Wi-Fi, then retry.");}
+ finally{$("load").disabled=false;}
+}
+async function answer(persona, userText, prior=[]){
+ const messages=[{role:"system",content:personas[persona]}, ...prior.slice(-8), {role:"user",content:userText}];
+ const r=await engine.chat.completions.create({messages,temperature:.7,max_tokens:350});
+ return r.choices?.[0]?.message?.content?.trim() || "No response returned.";
+}
+$("load").addEventListener("click",loadEngine);
+$("send").addEventListener("click",async()=>{
+ const text=$("prompt").value.trim();if(!text||!engine)return;
+ $("prompt").value="";add("YOU","user",text);$("send").disabled=true;
+ const who=$("persona").value;
+ try{const out=await answer(who,text);add(who,"assistant",out);}
+ catch(e){add("SYSTEM","assistant","Generation error: "+(e?.message||String(e)));}
+ finally{$("send").disabled=false;}
+});
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("send").click();}});
+$("group").addEventListener("click",async()=>{
+ const text=$("prompt").value.trim();if(!text||!engine){status("Enter a discussion topic first.");return;}
+ $("prompt").value="";add("YOU","user","GROUP TOPIC: "+text);$("group").disabled=true;$("send").disabled=true;
+ try{
+  const replies=[];
+  for(const who of Object.keys(personas)){
+   status(who+" is considering the topic…");
+   const out=await answer(who,text);
+   replies.push(who+": "+out);add(who,"assistant",out);
+  }
+  status("J.A.R.V.I.S. is synthesizing the discussion…");
+  const synthesis=await answer("JARVIS","Synthesize these five perspectives. Identify agreement, disagreement, risks, and a practical conclusion:\n\n"+replies.join("\n\n"));
+  add("J.A.R.V.I.S. — SYNTHESIS","assistant",synthesis);
+  status("Group discussion complete.");
+ }catch(e){add("SYSTEM","assistant","Group discussion error: "+(e?.message||String(e)));status("Group discussion stopped.");}
+ finally{$("group").disabled=false;$("send").disabled=false;}
+});
+$("clear").addEventListener("click",()=>{history=[];localStorage.removeItem("nexus-chat-v03");render();});
+$("erase").addEventListener("click",()=>{if(confirm("Erase the saved Nexus conversation from this browser?")){history=[];localStorage.removeItem("nexus-chat-v03");render();}});
+$("export").addEventListener("click",()=>{const blob=new Blob([JSON.stringify(history,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="nexus-conversation.json";a.click();URL.revokeObjectURL(a.href);});
+render();
+if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{});}
+</script>
+</body>
+</html>
